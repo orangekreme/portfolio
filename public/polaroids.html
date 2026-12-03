@@ -94,7 +94,9 @@
   <!-- Lightbox -->
   <div class="pl-lightbox" id="pl-lightbox">
     <button class="pl-lightbox-close" id="pl-lightbox-close" aria-label="Close">✕</button>
+    <button class="pl-lb-arrow pl-lb-prev" id="pl-lb-prev" aria-label="Previous photo">‹</button>
     <div class="pl-lightbox-inner" id="pl-lightbox-inner"></div>
+    <button class="pl-lb-arrow pl-lb-next" id="pl-lb-next" aria-label="Next photo">›</button>
   </div>
 
   <!-- View gate — the polaroids stay hidden until the passcode is entered -->
@@ -386,19 +388,50 @@
     // ── Lightbox ────────────────────────────────────────────────────────────────
     const lightbox = document.getElementById('pl-lightbox');
     const lightboxInner = document.getElementById('pl-lightbox-inner');
-    function openLightbox(p) {
+    let lbList = [];   // photos the enlarged view can move through (all, in grid order)
+    let lbIdx = 0;
+    function renderLightbox() {
+      const p = lbList[lbIdx];
       if (!p) return;
       const cap = [p.location, p.displayDate].filter(Boolean).join('  ·  ');
       lightboxInner.innerHTML =
         '<div class="pl-lightbox-card"><img src="' + esc(p.image) + '" alt="' + esc(p.name || 'Polaroid') + '" /></div>' +
         '<div class="pl-lb-meta">' + esc(cap) + '</div>';
+    }
+    function openLightbox(p) {
+      if (!p) return;
+      lbList = PL.slice();
+      lbIdx = Math.max(0, lbList.findIndex(x => x && x.id === p.id));
+      renderLightbox();
       lightbox.classList.add('is-open');
       document.body.classList.add('pf-no-scroll');
     }
+    function lbGo(d) { if (!lbList.length) return; lbIdx = (lbIdx + d + lbList.length) % lbList.length; renderLightbox(); }
     function closeLightbox() { lightbox.classList.remove('is-open'); document.body.classList.remove('pf-no-scroll'); }
     document.getElementById('pl-lightbox-close').addEventListener('click', closeLightbox);
+    document.getElementById('pl-lb-prev').addEventListener('click', e => { e.stopPropagation(); lbGo(-1); });
+    document.getElementById('pl-lb-next').addEventListener('click', e => { e.stopPropagation(); lbGo(1); });
     lightbox.addEventListener('click', e => { if (e.target === lightbox) closeLightbox(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+    document.addEventListener('keydown', e => {
+      if (!lightbox.classList.contains('is-open')) return;
+      if (e.key === 'Escape') closeLightbox();
+      else if (e.key === 'ArrowLeft') lbGo(-1);
+      else if (e.key === 'ArrowRight') lbGo(1);
+    });
+    // Swipe left/right to move between enlarged photos on touch.
+    (function () {
+      let sx = 0, sy = 0, tracking = false;
+      lightboxInner.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) { tracking = false; return; }
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+      }, { passive: true });
+      lightboxInner.addEventListener('touchend', e => {
+        if (!tracking) return; tracking = false;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - sx, dy = t.clientY - sy;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) { e.preventDefault(); lbGo(dx < 0 ? 1 : -1); }
+      }, { passive: false });
+    })();
 
     // ── Auto-save — the board arrangement persists for everyone, on every change ──
     function saveStatus(s) {
