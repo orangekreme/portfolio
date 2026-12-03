@@ -56,7 +56,7 @@
       <h1 class="page-title">Polaroids</h1>
     </header>
 
-    <p class="travel-intro">A board of photos. Drag them around; scroll the pile below for the rest.</p>
+    <p class="travel-intro" id="pl-intro">A board of photos. Drag them around; scroll the pile below for the rest.</p>
 
     <!-- Toolbar -->
     <div class="pl-toolbar" id="pl-toolbar">
@@ -137,6 +137,20 @@
     let saveTimer = null;
 
     const isMobile = () => window.innerWidth > 0 && window.innerWidth <= 640;
+
+    // Phones can't drag the board — show grid-appropriate copy.
+    (function syncIntro() {
+      const el = document.getElementById('pl-intro');
+      if (el) el.textContent = isMobile()
+        ? 'A board of photos. Tap any one to see it bigger.'
+        : 'A board of photos. Drag them around; scroll the pile below for the rest.';
+    })();
+    window.addEventListener('resize', () => {
+      const el = document.getElementById('pl-intro');
+      if (el) el.textContent = isMobile()
+        ? 'A board of photos. Tap any one to see it bigger.'
+        : 'A board of photos. Drag them around; scroll the pile below for the rest.';
+    });
 
     // ── Data ──────────────────────────────────────────────────────────────────
     async function loadJSON(url) {

@@ -2302,8 +2302,13 @@ a {
   .pc-back-close { top: -0.4rem; right: -0.4rem; }
 }
 
-@media (max-width: 480px) {
-  .pc-grid { grid-template-columns: repeat(2, 1fr); }}
+/* Real 2-column grid on phones (the grid uses CSS multi-column, so set
+   column-count — grid-template-columns does nothing here). */
+@media (max-width: 640px) {
+  .pc-grid { column-width: auto; column-count: 2; column-gap: 0.7rem; }
+  .pc-gtile { margin-bottom: 0.9rem; gap: 0.3rem; }
+  .pc-gtile-cap { font-size: 0.5rem; }
+}
 
 /* =====================
    POLAROIDS PAGE
@@ -2543,7 +2548,11 @@ a {
 .pl-lightbox-close:hover { opacity: 1; }
 
 @media (max-width: 640px) {
-  .pl-toolbar { display: none; }}
+  .pl-toolbar { display: none; }
+  /* No draggable board on touch — phones show the grid only (also kills the
+     empty-board flash before render runs). */
+  .pl-board, .pl-stack-wrap { display: none !important; }
+}
 
 /* =====================
    EMAIL POPUP (homepage "Email me")

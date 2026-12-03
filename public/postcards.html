@@ -27,6 +27,11 @@
     gtag('js', new Date());
     gtag('config', 'G-CTB0S0SWH2');
   </script>
+  <style>
+    /* Postcards is a Level-1 page with its own lock — the floating vault key is
+       redundant here and overlapped the deck arrows on mobile. */
+    #pf-insert-key { display: none !important; }
+  </style>
 </head>
 <body>
 
@@ -368,6 +373,25 @@
     }
     document.getElementById('pc-prev').addEventListener('click', () => go(-1));
     document.getElementById('pc-next').addEventListener('click', () => go(1));
+
+    // Swipe left/right to move through the deck on touch devices. A horizontal
+    // swipe navigates; a plain tap still flips the card.
+    (function () {
+      let sx = 0, sy = 0, tracking = false;
+      stage.addEventListener('touchstart', e => {
+        if (mode !== 'deck' || e.touches.length !== 1) { tracking = false; return; }
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+      }, { passive: true });
+      stage.addEventListener('touchend', e => {
+        if (!tracking) return; tracking = false;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - sx, dy = t.clientY - sy;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          e.preventDefault();          // cancels the click→flip that would follow
+          go(dx < 0 ? 1 : -1);
+        }
+      }, { passive: false });
+    })();
 
     // ── Passcode popup ───────────────────────────────────────────────────────────
     const passModal = document.getElementById('pc-pass-modal');
