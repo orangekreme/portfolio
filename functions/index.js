@@ -545,6 +545,7 @@ exports.polaroids = onRequest({ secrets: [NOTION_TOKEN, NOTION_POLAROIDS_DB] }, 
     const polaroids = response.results.map((page) => {
       const props = page.properties;
       const dateStr = props.Date?.date?.start ?? null;
+      const year = props.Year?.number ?? (dateStr ? Number(dateStr.slice(0, 4)) : null);
       return {
         id: page.id,
         name: richTextToString(props.Name?.title).trim(),
@@ -552,6 +553,7 @@ exports.polaroids = onRequest({ secrets: [NOTION_TOKEN, NOTION_POLAROIDS_DB] }, 
         date: dateStr,
         displayDate: displayDateFromISO(dateStr),
         location: richTextToString(props.Location?.rich_text).trim(),
+        year: year,
       };
     }).filter((p) => p.image); // skip rows without an image
 

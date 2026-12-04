@@ -56,37 +56,19 @@
       <h1 class="page-title">Polaroids</h1>
     </header>
 
-    <p class="travel-intro" id="pl-intro">A board of photos. Drag them around; scroll the pile below for the rest.</p>
+    <p class="travel-intro" id="pl-intro">Grouped by year — tap a year to flip through those photos.</p>
 
-    <!-- Toolbar -->
-    <div class="pl-toolbar" id="pl-toolbar">
-      <div class="pl-viewtoggle" id="pl-viewtoggle">
-        <button class="pl-mode-btn is-active" id="pl-view-board" type="button">Board</button>
-        <button class="pl-mode-btn" id="pl-view-grid" type="button">Grid</button>
+    <!-- Year folders (landing) -->
+    <div class="pl-years" id="pl-years" hidden></div>
+
+    <!-- One year's photos -->
+    <div class="pl-year-view" id="pl-year-view" hidden>
+      <div class="pl-year-head">
+        <button class="pl-back" id="pl-year-back" type="button">‹ Years</button>
+        <h2 class="pl-year-title" id="pl-year-title"></h2>
       </div>
-      <div class="pl-toolbar-right">
-        <span class="pl-save-status" id="pl-save-status" aria-live="polite"></span>
-        <button class="pl-btn" id="pl-organize">▚ Organize</button>
-        <button class="pl-btn pl-btn--ghost" id="pl-clear">✕ Clear board</button>
-      </div>
+      <div class="pl-grid" id="pl-grid"></div>
     </div>
-
-    <!-- Board -->
-    <div class="pl-board" id="pl-board">
-      <span class="pl-board-label">the board</span>
-    </div>
-
-    <!-- Stack of unplaced photos -->
-    <div class="pl-stack-wrap" id="pl-stack-wrap">
-      <div class="pl-stack" id="pl-stack"></div>
-      <div class="pl-stack-meta">
-        <span class="pl-stack-hint" id="pl-stack-hint">click the pile to flip through</span>
-        <span class="pl-counter" id="pl-counter"></span>
-      </div>
-    </div>
-
-    <!-- Mobile grid (replaces board+stack on small screens) -->
-    <div class="pl-grid" id="pl-grid" hidden></div>
 
     <p class="pl-status" id="pl-status">Loading photos…</p>
   </main>
@@ -101,7 +83,7 @@
 
   <!-- View gate — the polaroids stay hidden until the passcode is entered -->
   <style>
-    .pl-gate { background: var(--bg); }           /* opaque — hides the board behind it */
+    .pl-gate { background: var(--bg); }           /* opaque — hides content behind it */
     #pf-insert-key { display: none !important; }  /* this page has its own lock */
   </style>
   <div class="pc-pass-modal is-open pl-gate" id="pl-gate" role="dialog" aria-modal="true" aria-label="Enter passcode">
@@ -117,42 +99,17 @@
 
   <script>
     function esc(s){ var d=document.createElement('div'); d.textContent = s==null?'':s; return d.innerHTML; }
-    function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
 
-    const boardEl   = document.getElementById('pl-board');
-    const stackEl   = document.getElementById('pl-stack');
-    const stackWrap = document.getElementById('pl-stack-wrap');
-    const gridEl    = document.getElementById('pl-grid');
-    const statusEl  = document.getElementById('pl-status');
-    const counterEl = document.getElementById('pl-counter');
-    const stackHint = document.getElementById('pl-stack-hint');
-    const organizeBtn = document.getElementById('pl-organize');
-    const clearBtn  = document.getElementById('pl-clear');
-    const saveStatusEl = document.getElementById('pl-save-status');
+    const yearsEl    = document.getElementById('pl-years');
+    const yearViewEl = document.getElementById('pl-year-view');
+    const yearTitleEl= document.getElementById('pl-year-title');
+    const gridEl     = document.getElementById('pl-grid');
+    const statusEl   = document.getElementById('pl-status');
+    const introEl    = document.getElementById('pl-intro');
 
-    let PL = [];              // [{id,image,name,date,displayDate,location}]
-    let BY = {};             // id -> polaroid
-    let B  = {};             // id -> {onBoard,x,y,angle,z}
-    let STACK = [];          // ids in pile order (top first)
-    let boardPass = null;     // password for saving the shared board (captured from the view gate)
-    let viewMode = 'board';   // 'board' | 'grid' (desktop); mobile is always grid
-    let saveTimer = null;
-
-    const isMobile = () => window.innerWidth > 0 && window.innerWidth <= 640;
-
-    // Phones can't drag the board — show grid-appropriate copy.
-    (function syncIntro() {
-      const el = document.getElementById('pl-intro');
-      if (el) el.textContent = isMobile()
-        ? 'A board of photos. Tap any one to see it bigger.'
-        : 'A board of photos. Drag them around; scroll the pile below for the rest.';
-    })();
-    window.addEventListener('resize', () => {
-      const el = document.getElementById('pl-intro');
-      if (el) el.textContent = isMobile()
-        ? 'A board of photos. Tap any one to see it bigger.'
-        : 'A board of photos. Drag them around; scroll the pile below for the rest.';
-    });
+    let PL = [];          // all photos [{id,image,name,date,displayDate,location,year}]
+    let GROUPS = [];      // [{year, label, items:[...]}] newest first, Undated last
+    let curGroup = null;  // the year currently open
 
     // ── Data ──────────────────────────────────────────────────────────────────
     async function loadJSON(url) {
@@ -163,232 +120,97 @@
     async function loadPolaroids() {
       try {
         const d = await loadJSON('/api/polaroids');
-        if (d.polaroids && d.polaroids.length) return { polaroids: d.polaroids, board: null };
+        if (d.polaroids && d.polaroids.length) return d.polaroids;
         throw new Error('empty');
       } catch (e) {
         if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-          try { const d = await loadJSON('./sample/polaroids.json'); return { polaroids: d.polaroids || [], board: d.board || null }; }
+          try { const d = await loadJSON('./sample/polaroids.json'); return d.polaroids || []; }
           catch (_) {}
         }
-        return { polaroids: [], board: null };
+        return [];
       }
     }
-    async function loadBoard() {
-      // Saved arrangement (Firestore-backed in production). Falls back to null.
-      try {
-        const d = await loadJSON('/api/polaroid-board');
-        if (d && d.items) return d;
-      } catch (e) { /* fall through to sample/default */ }
-      return null;
+
+    // Pull a 4-digit year from the Year field, or fall back to the date.
+    function yearOf(p) {
+      if (p.year != null && p.year !== '') return String(p.year);
+      const m = /(\d{4})/.exec(p.displayDate || p.date || '');
+      return m ? m[1] : null;
     }
 
-    // Merge polaroids with a board arrangement; anything unplaced goes to the pile.
-    function applyArrangement(board) {
-      B = {}; STACK = [];
-      const items = (board && board.items) || {};
-      const savedStack = (board && board.stackOrder) || [];
-      PL.forEach((p, i) => {
-        const s = items[p.id];
-        if (s && s.onBoard) {
-          B[p.id] = { onBoard: true, x: +s.x || 0, y: +s.y || 0, angle: +s.angle || 0, z: +s.z || (i + 1) };
-        } else {
-          B[p.id] = { onBoard: false, x: 0, y: 0, angle: 0, z: 0 };
-        }
+    function buildGroups() {
+      const map = {};
+      PL.forEach(p => {
+        const key = yearOf(p) || 'Undated';
+        (map[key] = map[key] || []).push(p);
       });
-      // Build stack: saved order first, then any leftover unplaced photos
-      savedStack.forEach(id => { if (B[id] && !B[id].onBoard && !STACK.includes(id)) STACK.push(id); });
-      PL.forEach(p => { if (!B[p.id].onBoard && !STACK.includes(p.id)) STACK.push(p.id); });
+      GROUPS = Object.keys(map).map(k => ({
+        year: k,
+        label: k === 'Undated' ? 'Undated' : k,
+        items: map[k],
+      }));
+      // Newest year first; Undated last.
+      GROUPS.sort((a, b) => {
+        if (a.year === 'Undated') return 1;
+        if (b.year === 'Undated') return -1;
+        return (+b.year) - (+a.year);
+      });
     }
 
-    // ── Polaroid element ──────────────────────────────────────────────────────
+    // ── Polaroid tile ───────────────────────────────────────────────────────────
     function polaroidHTML(p) {
       const cap = [p.location, p.displayDate].filter(Boolean).join('  ·  ');
       return '<div class="pl-photo"><img src="' + esc(p.image) + '" alt="' + esc(p.name || 'Polaroid') + '" loading="lazy" draggable="false" /></div>' +
              '<div class="pl-cap">' + esc(cap) + '</div>';
     }
-    function makePolaroid(p, cls) {
-      const el = document.createElement('div');
-      el.className = 'pl-polaroid ' + (cls || '');
-      el.dataset.id = p.id;
-      el.innerHTML = polaroidHTML(p);
-      return el;
-    }
 
-    // ── Render ────────────────────────────────────────────────────────────────
-    function render() {
-      statusEl.hidden = true;
-      // Organize / Clear only apply to the board (desktop, board view).
-      const boardView = !isMobile() && viewMode === 'board';
-      if (organizeBtn) organizeBtn.style.display = boardView ? '' : 'none';
-      if (clearBtn) clearBtn.style.display = boardView ? '' : 'none';
-      if (isMobile() || viewMode === 'grid') { renderGrid(); return; }
-      gridEl.hidden = true;
-      boardEl.style.display = '';
-      stackWrap.style.display = '';
-      renderBoard();
-      renderStack();
-    }
-
-    function renderBoard() {
-      // Clear (keep the label element)
-      [...boardEl.querySelectorAll('.pl-polaroid')].forEach(n => n.remove());
-      PL.filter(p => B[p.id] && B[p.id].onBoard).forEach(p => {
-        const s = B[p.id];
-        const el = makePolaroid(p, 'pl-on-board');
-        el.style.left = s.x + '%';
-        el.style.top = s.y + '%';
-        el.style.zIndex = s.z;
-        el.style.setProperty('--angle', s.angle + 'deg');
-        attachDrag(el, p.id, 'board');
-        boardEl.appendChild(el);
+    // ── Year folders (landing) ───────────────────────────────────────────────────
+    function renderYears() {
+      yearsEl.innerHTML = '';
+      GROUPS.forEach(g => {
+        const cover = g.items.find(p => p.image) || g.items[0];
+        const el = document.createElement('button');
+        el.className = 'pl-folder';
+        el.type = 'button';
+        el.style.setProperty('--angle', ((g.label.charCodeAt(g.label.length - 1) % 5) - 2) + 'deg');
+        el.innerHTML =
+          '<span class="pl-folder-photo">' + (cover && cover.image ? '<img src="' + esc(cover.image) + '" alt="" loading="lazy" />' : '') + '</span>' +
+          '<span class="pl-folder-label">' + esc(g.label) + '</span>' +
+          '<span class="pl-folder-count">' + g.items.length + ' photo' + (g.items.length === 1 ? '' : 's') + '</span>';
+        el.addEventListener('click', () => openYear(g));
+        yearsEl.appendChild(el);
       });
-      boardEl.classList.toggle('is-editing', !!boardPass);
+      curGroup = null;
+      yearsEl.hidden = false;
+      yearViewEl.hidden = true;
+      introEl.hidden = false;
     }
 
-    function renderStack() {
-      stackEl.innerHTML = '';
-      const ids = STACK.slice(0, 4); // top + a few peeking behind
-      ids.forEach((id, i) => {
-        const p = BY[id];
-        if (!p) return;
-        const el = makePolaroid(p, 'pl-in-stack');
-        el.style.setProperty('--i', i);
-        el.style.zIndex = 10 - i;
-        if (i === 0) attachDrag(el, id, 'stack');
-        stackEl.appendChild(el);
-      });
-      const total = STACK.length;
-      counterEl.textContent = total ? (total + ' in the pile') : '';
-      stackWrap.style.visibility = total ? 'visible' : 'hidden';
-      stackHint.textContent = total > 1 ? 'click the pile to flip through' : (total === 1 ? 'drag onto the board' : '');
-    }
-
-    function renderGrid() {
-      boardEl.style.display = 'none';
-      stackWrap.style.display = 'none';
-      gridEl.hidden = false;
+    // ── A single year's grid ─────────────────────────────────────────────────────
+    function openYear(g) {
+      curGroup = g;
+      yearTitleEl.textContent = g.label + '  ·  ' + g.items.length + ' photo' + (g.items.length === 1 ? '' : 's');
       gridEl.innerHTML = '';
-      PL.forEach(p => {
-        const el = makePolaroid(p, 'pl-grid-item');
+      g.items.forEach(p => {
+        const el = document.createElement('div');
+        el.className = 'pl-polaroid pl-grid-item';
+        el.dataset.id = p.id;
         el.style.setProperty('--angle', ((p.id.charCodeAt(p.id.length - 1) % 7) - 3) + 'deg');
-        el.addEventListener('click', () => openLightbox(p));
+        el.innerHTML = polaroidHTML(p);
+        el.addEventListener('click', () => openLightbox(p, g.items));
         gridEl.appendChild(el);
       });
+      yearsEl.hidden = true;
+      introEl.hidden = true;
+      yearViewEl.hidden = false;
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
+    document.getElementById('pl-year-back').addEventListener('click', renderYears);
 
-    // ── Stack cycling (top photo animates to the back) ──────────────────────────
-    let cycling = false;
-    function cycleStack() {
-      if (cycling || STACK.length < 2) return;
-      cycling = true;
-      const top = stackEl.querySelector('.pl-in-stack');
-      if (!top) { cycling = false; return; }
-      top.classList.add('pl-cycle-out');
-      setTimeout(() => {
-        STACK.push(STACK.shift());   // move top to the back
-        cycling = false;
-        renderStack();
-      }, 300);
-    }
-    stackEl.addEventListener('click', (e) => {
-      // Only a plain click (not the end of a drag) cycles.
-      if (e.target.closest('.pl-polaroid') && !justDragged) cycleStack();
-    });
-
-    // ── Drag (unified for board + stack items) ──────────────────────────────────
-    let justDragged = false;
-    function attachDrag(el, id, from) {
-      el.addEventListener('pointerdown', (e) => {
-        if (e.button != null && e.button !== 0) return;
-        if (isMobile()) return;
-        const rect = el.getBoundingClientRect();
-        const grabX = e.clientX - rect.left;
-        const grabY = e.clientY - rect.top;
-        const startX = e.clientX, startY = e.clientY;
-        let moved = false;
-        try { el.setPointerCapture(e.pointerId); } catch (_) {}
-        el.classList.add('pl-lifting');
-
-        function onMove(ev) {
-          const dx = ev.clientX - startX, dy = ev.clientY - startY;
-          if (!moved && Math.abs(dx) + Math.abs(dy) > 4) {
-            moved = true;
-            // Lift: switch to fixed positioning that follows the pointer
-            el.classList.add('is-dragging');
-            el.style.width = rect.width + 'px';
-          }
-          if (moved) {
-            el.style.left = (ev.clientX - grabX) + 'px';
-            el.style.top = (ev.clientY - grabY) + 'px';
-          }
-        }
-        function onUp(ev) {
-          try { el.releasePointerCapture(e.pointerId); } catch (_) {}
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-          el.classList.remove('pl-lifting');
-          if (!moved) { // treated as a click
-            el.classList.remove('is-dragging');
-            if (from === 'board') openLightbox(BY[id]);
-            return;
-          }
-          justDragged = true; setTimeout(() => { justDragged = false; }, 50);
-
-          const b = boardEl.getBoundingClientRect();
-          const inside = ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom;
-          const elRect = el.getBoundingClientRect();
-
-          if (inside) {
-            // Place / keep on board at drop position (percentages of board)
-            const x = clamp((elRect.left - b.left) / b.width * 100, 0, 92);
-            const y = clamp((elRect.top - b.top) / b.height * 100, 0, 82);
-            const wasStack = !B[id].onBoard;
-            B[id].onBoard = true;
-            B[id].x = x; B[id].y = y;
-            B[id].z = topZ() + 1;
-            if (wasStack) { STACK = STACK.filter(s => s !== id); B[id].angle = B[id].angle || rand(-6, 6); }
-          } else {
-            // Dropped off the board → send to the bottom of the pile
-            B[id].onBoard = false;
-            STACK = STACK.filter(s => s !== id);
-            STACK.push(id);
-          }
-          // Reset inline positioning; render places it correctly
-          el.classList.remove('is-dragging');
-          el.style.width = '';
-          markDirty();
-          render();
-        }
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
-      });
-    }
-    function topZ() { return Math.max(0, ...Object.values(B).map(s => s.z || 0)); }
-    function rand(a, b) { return Math.round(a + Math.random() * (b - a)); }
-
-    // ── Organize (straighten on-board photos into a grid) ───────────────────────
-    organizeBtn.addEventListener('click', () => {
-      const ids = PL.filter(p => B[p.id] && B[p.id].onBoard).map(p => p.id);
-      if (!ids.length) return;
-      const cols = Math.ceil(Math.sqrt(ids.length));
-      const rows = Math.ceil(ids.length / cols);
-      const padX = 6, padY = 8;
-      const cellW = (92 - padX) / cols, cellH = (82 - padY) / rows;
-      ids.forEach((id, i) => {
-        const c = i % cols, r = Math.floor(i / cols);
-        B[id].x = padX / 2 + c * cellW + (cellW - 20) / 2;
-        B[id].y = padY / 2 + r * cellH;
-        B[id].angle = 0;
-        B[id].z = i + 1;
-      });
-      markDirty();
-      render();
-    });
-
-    // ── Lightbox ────────────────────────────────────────────────────────────────
+    // ── Lightbox — swipe / arrows move through the OPEN year ──────────────────────
     const lightbox = document.getElementById('pl-lightbox');
     const lightboxInner = document.getElementById('pl-lightbox-inner');
-    let lbList = [];   // photos the enlarged view can move through (all, in grid order)
+    let lbList = [];
     let lbIdx = 0;
     function renderLightbox() {
       const p = lbList[lbIdx];
@@ -398,9 +220,9 @@
         '<div class="pl-lightbox-card"><img src="' + esc(p.image) + '" alt="' + esc(p.name || 'Polaroid') + '" /></div>' +
         '<div class="pl-lb-meta">' + esc(cap) + '</div>';
     }
-    function openLightbox(p) {
+    function openLightbox(p, list) {
       if (!p) return;
-      lbList = PL.slice();
+      lbList = (list && list.length) ? list.slice() : (curGroup ? curGroup.items.slice() : PL.slice());
       lbIdx = Math.max(0, lbList.findIndex(x => x && x.id === p.id));
       renderLightbox();
       lightbox.classList.add('is-open');
@@ -433,66 +255,13 @@
       }, { passive: false });
     })();
 
-    // ── Auto-save — the board arrangement persists for everyone, on every change ──
-    function saveStatus(s) {
-      saveStatusEl.textContent = s === 'saving' ? 'saving…' : s === 'saved' ? 'saved ✓' : s === 'error' ? "couldn't save" : '';
-      saveStatusEl.classList.toggle('is-error', s === 'error');
-    }
-    function markDirty() { scheduleSave(); }
-    function scheduleSave() {
-      if (!boardPass) return;
-      clearTimeout(saveTimer);
-      saveStatus('saving');
-      saveTimer = setTimeout(saveBoard, 600);
-    }
-    async function saveBoard() {
-      if (!boardPass) return;
-      const items = {};
-      Object.keys(B).forEach(id => {
-        const s = B[id];
-        items[id] = { onBoard: !!s.onBoard, x: +(+s.x).toFixed(2), y: +(+s.y).toFixed(2), angle: +s.angle || 0, z: s.z || 0 };
-      });
-      try {
-        const r = await fetch('/api/polaroid-board', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: boardPass, board: { items, stackOrder: STACK.slice() } })
-        });
-        if (!r.ok) throw new Error('bad');
-        saveStatus('saved');
-      } catch (e) {
-        if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) saveStatus('saved'); // dev: pretend-save
-        else saveStatus('error');
-      }
-    }
-
-    // ── Clear the board — all photos go back to the pile (only when clicked) ──────
-    clearBtn.addEventListener('click', () => {
-      Object.keys(B).forEach(id => { B[id].onBoard = false; B[id].z = 0; });
-      STACK = PL.map(p => p.id).filter(id => B[id]);   // everything back into the pile
-      markDirty();
-      render();
-    });
-
-    // ── Board / Grid view toggle (switching never changes the board) ──────────────
-    function setView(m) {
-      viewMode = m;
-      document.getElementById('pl-view-board').classList.toggle('is-active', m === 'board');
-      document.getElementById('pl-view-grid').classList.toggle('is-active', m === 'grid');
-      render();
-    }
-    document.getElementById('pl-view-board').addEventListener('click', () => setView('board'));
-    document.getElementById('pl-view-grid').addEventListener('click', () => setView('grid'));
-
-    window.addEventListener('resize', () => { render(); });
-
-    // ── Boot (runs only after the view gate is unlocked) ────────────────────────
-    async function initBoard() {
-      const [{ polaroids, board: sampleBoard }, savedBoard] = await Promise.all([loadPolaroids(), loadBoard()]);
-      PL = polaroids;
-      BY = {}; PL.forEach(p => { BY[p.id] = p; });
+    // ── Boot (runs only after the view gate is unlocked) ─────────────────────────
+    async function initPhotos() {
+      PL = await loadPolaroids();
       if (!PL.length) { statusEl.textContent = 'No photos yet.'; return; }
-      applyArrangement(savedBoard || sampleBoard);
-      render();
+      statusEl.hidden = true;
+      buildGroups();
+      renderYears();
     }
 
     // View gate — polaroids are private; reveal only after the passcode.
@@ -510,9 +279,7 @@
         if ((input.value || '').trim().toLowerCase() === PASS) {
           gate.classList.remove('is-open');
           document.body.classList.remove('pf-no-scroll');
-          boardPass = PASS;                          // same passcode saves the board
-          document.body.classList.add('pl-edit');    // board is draggable + auto-saves
-          if (!booted) { booted = true; initBoard(); }
+          if (!booted) { booted = true; initPhotos(); }
         } else {
           msg.textContent = 'Wrong — try again';
           input.select();
