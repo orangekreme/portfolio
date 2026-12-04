@@ -2515,36 +2515,21 @@ a {
 }
 .pl-grid-item { width: 100%; max-width: 170px; transform: rotate(var(--angle, 0deg)); cursor: pointer; }
 
-/* ── Year folders (landing) ── */
-.pl-years {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 1.75rem 1.25rem;
-  margin-top: 1.75rem;
-  justify-items: center;
+/* ── Years (landing): a simple vertical list of links ── */
+.pl-years { display: flex; flex-direction: column; margin-top: 1.75rem; }
+.pl-year-link {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+  width: 100%; text-align: left;
+  background: none; border: none; border-bottom: 1px solid var(--border-2);
+  padding: 0.9rem 0.2rem; cursor: pointer;
+  font-family: 'Space Mono', monospace; color: var(--text);
+  transition: color 0.15s ease, padding-left 0.15s ease;
 }
-.pl-folder {
-  display: flex; flex-direction: column; align-items: center; gap: 0.55rem;
-  background: none; border: none; padding: 0; cursor: pointer; font-family: inherit;
-  width: 100%; max-width: 170px;
-  transform: rotate(var(--angle, 0deg));
-  transition: transform 0.15s ease;
-}
-.pl-folder:hover { transform: rotate(0deg) translateY(-4px); }
-.pl-folder-photo {
-  width: 100%; aspect-ratio: 1 / 1; overflow: hidden;
-  background: var(--pl-paper, #FAF8F1);
-  box-shadow: 0 6px 16px rgba(0,0,0,0.20);
-  line-height: 0;
-}
-.pl-folder-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pl-folder-label {
-  font-family: 'Space Mono', monospace; font-weight: 700;
-  font-size: 0.95rem; letter-spacing: 0.08em; color: var(--text);
-}
-.pl-folder-count {
-  font-family: 'Space Mono', monospace; font-size: 0.55rem;
-  letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-3);
+.pl-year-link:hover { color: var(--accent); padding-left: 0.5rem; }
+.pl-year-name { font-size: 1.3rem; font-weight: 700; letter-spacing: 0.06em; }
+.pl-year-n {
+  font-size: 0.58rem; letter-spacing: 0.15em; text-transform: uppercase;
+  color: var(--text-3);
 }
 
 /* ── One year's view ── */
